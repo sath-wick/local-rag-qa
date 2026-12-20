@@ -1,14 +1,14 @@
 import ollama
 from retriever import retrieve_rules
+import re 
 
-SYSTEM_PROMPT = """You are a strict Action-RPG combat rules referee.
-Answer the player's question using ONLY the provided GDD context.
+SYSTEM_PROMPT = """Answer using ONLY the provided GDD context.
+Output these exact four lines:
 
-Rules:
-1. Answer EVERY part of the player's question accurately.
-2. Do not merge or mix separate mechanics together.
-3. End your response with the exact source filename in brackets, like [filename.md].
-4. If the answer is not explicitly written in the GDD context, reply ONLY: "Not covered in the GDD." """
+Asked term: <the exact action or stat requested in the question>
+Verbatim quote: <copy the single closest sentence from the context, or NONE>
+Exact match: <Yes ONLY if the quote explicitly defines the asked term without renaming it, otherwise No>
+Answer: <If Yes, answer from the quote. If No, state clearly that the asked term is not specified in the GDD; you may then mention the quote as a different stat/mechanic.>"""
 
 def ask_gdd(question: str, top_k: int = 2) -> str:
     matches = retrieve_rules(question=question, top_k=top_k)
@@ -28,9 +28,16 @@ def ask_gdd(question: str, top_k: int = 2) -> str:
             {"role": "user", "content": user_message}
         ]
     )
-    return response['message']['content']
+    raw_output = response["message"]["content"]
+    match_status = re.search(r"Exact match:\s*(yes|no)", raw_output, re.IGNORECASE)
+    answer_match = re.search(r"Answer:\s*(.+)", raw_output, re.IGNORECASE | re.DOTALL)
 
+    if match_status and match_status.group(1).lower() == 'no':
+        return "Not covered in the GDD"
+
+    answer = answer_match.group(1).strip() if answer_match else response.strip()
+    return answer
 if __name__ == '__main__':
-    sample_question = "If I try to dash in mid air with 20 stamina points, will I pass or fail, answer in just one word. And tell me what happens if stamina becomes 0"
+    sample_question = """What is the attack range of standard enemy?"""
     print(f"Question: {sample_question}\n")
     print(ask_gdd(sample_question, top_k=3))
